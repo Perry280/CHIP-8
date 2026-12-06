@@ -1,0 +1,15 @@
+CompileFlags:
+    Add:
+      - --std=c23
+      - -Wall
+      - -Wextra
+      - -Wpedantic
+      - -Wshadow
+      - -Wconversion
+Documentation:
+    CommentFormat: Doxygen
+---
+If:
+  PathMatch: .*\.h
+CompileFlags:
+  Add: [-xc-header]
