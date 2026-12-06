@@ -3,6 +3,8 @@ CFLAGS := --std=c23 -g -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion -f
 DEPFLAGS := -MMD -MP
 LDFLAGS := -lSDL3
 
+HARDWARE :=
+
 OBJS_DIR := .objs
 DEPS_DIR := .deps
 
@@ -19,7 +21,7 @@ $(BINS): $(OBJS)
 	$(CC) $(CFLAGS) $(LDFLAGS) $(OBJS) -o $@
 
 $(OBJS_DIR)/%.o: %.c | $(OBJS_DIR) $(DEPS_DIR)
-	$(CC) $(CFLAGS) $(DEPFLAGS) -MF $(DEPS_DIR)/$*.d -c $< -o $@
+	$(CC) $(CFLAGS) $(DEPFLAGS) -MF $(DEPS_DIR)/$*.d $(HARDWARE) -c $< -o $@
 
 $(OBJS_DIR) $(DEPS_DIR):
 	mkdir -p $@

@@ -9,6 +9,8 @@
 #define WINDOW_WIDTH_PIXEL  64
 #define WINDOW_HEIGHT_PIXEL 32
 
+#define PIXEL_INDEX(x, y) ((x) * WINDOW_WIDTH_PIXEL + (y))
+
 typedef struct CHIP8_GUI_State {
     SDL_Window *window;
     SDL_Renderer *renderer;

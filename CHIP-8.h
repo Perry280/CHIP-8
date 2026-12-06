@@ -7,17 +7,17 @@
 #define MEMORY_SIZE     ((uint16_t)(1 << MEMORY_SIZE_BIT))
 #define PROGRAM_OFFSET  (0x200u)
 
-#define FIRST_NIBBLE(opcode)  (((opcode) & 0xF000) >> 6)
-#define SECOND_NIBBLE(opcode) (((opcode) & 0x0F00) >> 4)
-#define THIRD_NIBBLE(opcode)  (((opcode) & 0x00F0) >> 2)
-#define FOURTH_NIBBLE(opcode) ((opcode) & 0x000F)
+#define FIRST_NIBBLE(opcode)  ((uint8_t)(((opcode) & 0xF000) >> 12))
+#define SECOND_NIBBLE(opcode) ((uint8_t)(((opcode) & 0x0F00) >> 8))
+#define THIRD_NIBBLE(opcode)  ((uint8_t)(((opcode) & 0x00F0) >> 4))
+#define FOURTH_NIBBLE(opcode) ((uint8_t)((opcode) & 0x000F))
 
-#define SECOND_BYTE(opcode) ((opcode) & 0x00FF)
-#define ADDRESS(opcode)     ((opcode) & 0x0FFF)
+#define SECOND_BYTE(opcode) ((uint8_t)((opcode) & 0x00FF))
+#define ADDRESS(opcode)     ((uint16_t)((opcode) & 0x0FFF))
 
 typedef struct CHIP8_Registers {
-    uint16_t I : MEMORY_SIZE_BIT;
-    uint16_t PC : MEMORY_SIZE_BIT;
+    uint16_t I;
+    uint16_t PC;
 
     uint8_t V0;
     uint8_t V1;

@@ -92,12 +92,12 @@ void CHIP8_GUI_Set_Pixel(CHIP8_GUI_State *state,
                          uint64_t x,
                          uint64_t y,
                          bool colour) {
-    const bool rgb = colour ? 255 : 0;
+    const uint8_t rgb = colour ? 255 : 0;
     const SDL_FRect rect = {.x = (float)(x * PIXEL_SIZE),
                             .y = (float)(y * PIXEL_SIZE),
                             .w = (float)PIXEL_SIZE,
                             .h = (float)PIXEL_SIZE};
-    state->pixels[x * WINDOW_WIDTH_PIXEL + y] = colour;
+    state->pixels[PIXEL_INDEX(x, y)] = colour;
 
     if (!SDL_SetRenderDrawColor(state->renderer,
                                 rgb,
