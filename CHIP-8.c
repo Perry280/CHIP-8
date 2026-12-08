@@ -2,203 +2,146 @@
 
 #include "CHIP-8.h"
 #include "CHIP-8_GUI.h"
-#include <stddef.h>
-#include <stdint.h>
+#include "CHIP-8_helper.h"
+#include <stdbit.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 
 static uint8_t memory[MEMORY_SIZE] = {};
-static uint16_t stack_ptr = MEMORY_SIZE;
+static uint8_t stack[STACK_SIZE] = {};
 static CHIP8_Registers regs = {.PC = PROGRAM_OFFSET};
 static CHIP8_GUI_State *state = nullptr;
 
-static size_t CHIP8_load_program(const char *filename) {
-    FILE *f = fopen(filename, "rb");
-    if (f == nullptr) {
-        fprintf(stderr, "CHIP-8: Error: Program not found.\n");
-        goto CLEANUP;
-    }
-
-    long program_size = 0;
-    if (fseek(f, 0l, SEEK_END) == -1 || (program_size = ftell(f)) == -1
-        || fseek(f, 0l, SEEK_SET) == -1) {
-        fprintf(stderr, "CHIP-8: Error: Could not read program file.\n");
-        goto CLEANUP;
-    }
-
-    if (program_size > (MEMORY_SIZE - PROGRAM_OFFSET)) {
-        fprintf(stderr, "CHIP-8: Error: Program file too large.\n");
-        goto CLEANUP;
-    }
-
-    if (fread(memory + PROGRAM_OFFSET, sizeof(uint8_t), (size_t)program_size, f)
-        != (size_t)program_size) {
-        fprintf(stderr, "CHIP-8: Error: Could not import program.\n");
-        goto CLEANUP;
-    }
-
-    fclose(f);
-    return (size_t)program_size;
-
-CLEANUP:
-    if (f != nullptr)
-        fclose(f);
-    exit(EXIT_FAILURE);
+#if __STDC_ENDIAN_NATIVE__ == __STDC_ENDIAN_BIG__
+static inline uint16_t CHIP8_fetch() {
+    return *(uint16_t *)(memory + regs.PC);
 }
 
-static uint8_t *CHIP8_get_V_register(uint8_t V_reg_id) {
-    switch (V_reg_id) {
-        case 0x0:
-            return &(regs.V0);
-        case 0x1:
-            return &(regs.V1);
-        case 0x2:
-            return &(regs.V2);
-        case 0x3:
-            return &(regs.V3);
-        case 0x4:
-            return &(regs.V4);
-        case 0x5:
-            return &(regs.V5);
-        case 0x6:
-            return &(regs.V6);
-        case 0x7:
-            return &(regs.V7);
-        case 0x8:
-            return &(regs.V8);
-        case 0x9:
-            return &(regs.V9);
-        case 0xA:
-            return &(regs.VA);
-        case 0xB:
-            return &(regs.VB);
-        case 0xC:
-            return &(regs.VC);
-        case 0xD:
-            return &(regs.VD);
-        case 0xE:
-            return &(regs.VE);
-        case 0xF:
-            return &(regs.VF);
-    }
-
-    return nullptr;
+static inline void CHIP8_call_subroutine(uint16_t address) {
+    // TODO: check regs.SP out of bounds
+    *(uint16_t *)(stack + regs.SP) = regs.PC;
+    regs.SP += 2;
+    regs.PC = address;
 }
 
+static inline void CHIP8_subroutine_return() {
+    // TODO: check regs.SP out of bounds
+    regs.PC = *(uint16_t *)(stack + regs.SP);
+    regs.SP -= 2;
+}
+#elif __STDC_ENDIAN_NATIVE__ == __STDC_ENDIAN_LITTLE__
 static inline uint16_t CHIP8_fetch() {
     return (uint16_t)(memory[regs.PC] << 8) | memory[regs.PC + 1];
 }
 
-static void CHIP8_call_subroutine(uint16_t address) {
-    // TODO: check stack_ptr out of bounds
-    stack_ptr--;
-    memory[stack_ptr] = (uint8_t)(regs.PC & 0x00FF);
-    stack_ptr--;
-    memory[stack_ptr] = (uint8_t)((regs.PC & 0xFF00) >> 8);
+static inline void CHIP8_call_subroutine(uint16_t address) {
+    // TODO: check regs.SP out of bounds
+    stack[regs.SP++] = (uint8_t)((regs.PC & 0xFF00) >> 8);
+    stack[regs.SP++] = (uint8_t)(regs.PC & 0x00FF);
     regs.PC = address;
 }
 
-static void CHIP8_subroutine_return() {
-    // TODO: check stack_ptr out of bounds
-    regs.PC = (uint16_t)(memory[stack_ptr] << 8) | memory[stack_ptr + 1];
-    stack_ptr += 2;
+static inline void CHIP8_subroutine_return() {
+    // TODO: check regs.SP out of bounds
+    regs.SP -= 2;
+    regs.PC = (uint16_t)(memory[regs.SP] << 8) | memory[regs.SP + 1];
 }
+#else
+#error "CHIP-8: system endianness not supported"
+#endif
 
-static void CHIP8_skip_if_VX_eq_NN(uint8_t V_reg_id, uint8_t number) {
-    if (*CHIP8_get_V_register(V_reg_id) == number)
+static inline void CHIP8_skip_if_V_eq_NN(uint8_t V_reg_id, uint8_t number) {
+    if (regs.V[V_reg_id] == number)
         regs.PC += 2;
 }
 
-static void CHIP8_skip_if_VX_neq_NN(uint8_t V_reg_id, uint8_t number) {
-    if (*CHIP8_get_V_register(V_reg_id) != number)
+static inline void CHIP8_skip_if_V_neq_NN(uint8_t V_reg_id, uint8_t number) {
+    if (regs.V[V_reg_id] != number)
         regs.PC += 2;
 }
 
-static void CHIP8_skip_if_VX_eq_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
-    if (*CHIP8_get_V_register(VX_reg_id) == *CHIP8_get_V_register(VY_reg_id))
+static inline void CHIP8_skip_if_V_eq_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
+    if (regs.V[VX_reg_id] == regs.V[VY_reg_id])
         regs.PC += 2;
 }
 
-static void CHIP8_skip_if_VX_neq_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
-    if (*CHIP8_get_V_register(VX_reg_id) != *CHIP8_get_V_register(VY_reg_id))
+static inline void CHIP8_skip_if_VX_neq_VY(uint8_t VX_reg_id,
+                                           uint8_t VY_reg_id) {
+    if (regs.V[VX_reg_id] != regs.V[VY_reg_id])
         regs.PC += 2;
 }
 
-static void CHIP8_set_VX_to_NN(uint8_t V_reg_id, uint8_t value) {
-    uint8_t *const V_reg = CHIP8_get_V_register(V_reg_id);
-    *V_reg = value;
+static inline void CHIP8_set_V_to_NN(uint8_t V_reg_id, uint8_t number) {
+    regs.V[V_reg_id] = number;
 }
 
-static void CHIP8_add_NN_to_VX(uint8_t V_reg_id, uint8_t value) {
-    uint8_t *const V_reg = CHIP8_get_V_register(V_reg_id);
-    *V_reg += value;
+static inline void CHIP8_add_NN_to_V(uint8_t V_reg_id, uint8_t number) {
+    regs.V[V_reg_id] += number;
 }
 
-static void CHIP8_set_VX_to_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
-    *CHIP8_get_V_register(VX_reg_id) = *CHIP8_get_V_register(VY_reg_id);
+static inline void CHIP8_set_VX_to_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
+    regs.V[VX_reg_id] = regs.V[VY_reg_id];
 }
 
-static void CHIP8_VX_or_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
-    *CHIP8_get_V_register(VX_reg_id) |= *CHIP8_get_V_register(VY_reg_id);
+static inline void CHIP8_VX_or_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
+    regs.V[VX_reg_id] |= regs.V[VY_reg_id];
 }
 
-static void CHIP8_VX_and_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
-    *CHIP8_get_V_register(VX_reg_id) &= *CHIP8_get_V_register(VY_reg_id);
+static inline void CHIP8_VX_and_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
+    regs.V[VX_reg_id] &= regs.V[VY_reg_id];
 }
 
-static void CHIP8_VX_xor_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
-    *CHIP8_get_V_register(VX_reg_id) ^= *CHIP8_get_V_register(VY_reg_id);
+static inline void CHIP8_VX_xor_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
+    regs.V[VX_reg_id] ^= regs.V[VY_reg_id];
 }
 
-static void CHIP8_VX_plus_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
-    uint8_t *const VX = CHIP8_get_V_register(VX_reg_id);
-    const uint8_t VY_value = *CHIP8_get_V_register(VY_reg_id);
-    regs.VF = *VX > 0xff - VY_value ? 1 : 0;
-    *VX += VY_value;
+static inline void CHIP8_VX_plus_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
+    const uint8_t VY_value = regs.V[VY_reg_id];
+    regs.V[0xF] = regs.V[VX_reg_id] > 0xFF - VY_value ? 0x01 : 0x00;
+    regs.V[VX_reg_id] += VY_value;
 }
 
-static void CHIP8_VX_minus_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
-    uint8_t *const VX = CHIP8_get_V_register(VX_reg_id);
-    const uint8_t VY_value = *CHIP8_get_V_register(VY_reg_id);
-    regs.VF = *VX >= VY_value ? 0 : 1;
-    *VX += VY_value;
+static inline void CHIP8_VX_minus_VY(uint8_t VX_reg_id, uint8_t VY_reg_id) {
+    const uint8_t VY_value = regs.V[VY_reg_id];
+    regs.V[0xF] = regs.V[VX_reg_id] >= VY_value ? 0x00 : 0x01;
+    regs.V[VX_reg_id] -= VY_value;
 }
 
-static void CHIP8_VY_minus_VX(uint8_t VX_reg_id, uint8_t VY_reg_id) {
-    uint8_t *const VX = CHIP8_get_V_register(VX_reg_id);
-    *VX = *CHIP8_get_V_register(VY_reg_id) - *VX;
+static inline void CHIP8_VY_minus_VX(uint8_t VX_reg_id, uint8_t VY_reg_id) {
+    const uint8_t VX_value = regs.V[VX_reg_id];
+    const uint8_t VY_value = regs.V[VY_reg_id];
+    regs.V[0x0F] = VY_value >= VX_value ? 0x00 : 0x01;
+    regs.V[VX_reg_id] = VY_value - VX_value;
 }
 
 #ifdef COSMAC_VIP
-static void CHIP8_VX_bitshift_right(uint8_t VX_reg_id, uint8_t VY_reg_id) {
-    uint8_t *const VX = CHIP8_get_V_register(VX_reg_id);
-    const uint8_t VY_value = *CHIP8_get_V_register(VY_reg_id);
-    regs.VF = VY_value & 1;
-    *VX = VY_value >> 1;
+static inline void CHIP8_V_bitshift_right(uint8_t VX_reg_id,
+                                          uint8_t VY_reg_id) {
+    const uint8_t VY_value = regs.V[VY_reg_id];
+    regs.V[0xF] = VY_value & 0x01;
+    regs.V[VX_reg_id] = VY_value >> 1;
 }
 
-static void CHIP8_VX_bitshift_left(uint8_t VX_reg_id, uint8_t VY_reg_id) {
-    uint8_t *const VX = CHIP8_get_V_register(VX_reg_id);
-    const uint8_t VY_value = *CHIP8_get_V_register(VY_reg_id);
-    regs.VF = VY_value & 1;
-    *VX = VY_value << 1;
+static inline void CHIP8_V_bitshift_left(uint8_t VX_reg_id, uint8_t VY_reg_id) {
+    const uint8_t VY_value = regs.V[VY_reg_id];
+    regs.V[0xF] = VY_value & 0x01;
+    regs.V[VX_reg_id] = (uint8_t)(VY_value << 1);
 }
 #else
-static void CHIP8_VX_bitshift_right(uint8_t VX_reg_id) {
-    uint8_t *const VX = CHIP8_get_V_register(VX_reg_id);
-    regs.VF = *VX & 1;
-    *VX >>= 1;
+static inline void CHIP8_V_bitshift_right(uint8_t V_reg_id) {
+    regs.V[0xF] = regs.V[V_reg_id] & 0x01;
+    regs.V[V_reg_id] >>= 1;
 }
 
-static void CHIP8_VX_bitshift_left(uint8_t VX_reg_id) {
-    uint8_t *const VX = CHIP8_get_V_register(VX_reg_id);
-    regs.VF = *VX & 1;
-    *VX = (uint8_t)(*VX << 1);
+static inline void CHIP8_V_bitshift_left(uint8_t V_reg_id) {
+    const uint8_t V_value = regs.V[V_reg_id];
+    regs.V[0xF] = V_value & 0x01;
+    regs.V[V_reg_id] = (uint8_t)(V_value << 1);
 }
 #endif
 
-static void CHIP8_operation_on_V_registers(uint16_t opcode) {
+static void CHIP8_operation_on_registers(uint16_t opcode) {
     switch (FOURTH_NIBBLE(opcode)) {
         case 0x0:
             CHIP8_set_VX_to_VY(SECOND_NIBBLE(opcode), THIRD_NIBBLE(opcode));
@@ -223,19 +166,17 @@ static void CHIP8_operation_on_V_registers(uint16_t opcode) {
             break;
 #if COSMAC_VIP
         case 0x6:
-            CHIP8_VX_bitshift_right(SECOND_NIBBLE(opcode),
-                                    THIRD_NIBBLE(opcode));
+            CHIP8_V_bitshift_right(SECOND_NIBBLE(opcode), THIRD_NIBBLE(opcode));
             break;
         case 0xE:
-            CHIP8_VX_bitshift_left(SECOND_NIBBLE(opcode), THIRD_NIBBLE(opcode));
+            CHIP8_V_bitshift_left(SECOND_NIBBLE(opcode), THIRD_NIBBLE(opcode));
             break;
 #else
-
         case 0x6:
-            CHIP8_VX_bitshift_right(SECOND_NIBBLE(opcode));
+            CHIP8_V_bitshift_right(SECOND_NIBBLE(opcode));
             break;
         case 0xE:
-            CHIP8_VX_bitshift_left(SECOND_NIBBLE(opcode));
+            CHIP8_V_bitshift_left(SECOND_NIBBLE(opcode));
             break;
 #endif
         default:
@@ -244,17 +185,27 @@ static void CHIP8_operation_on_V_registers(uint16_t opcode) {
     }
 }
 
-static void CHIP8_set_V_to_random(uint8_t V_reg_id, uint8_t number) {
-    *CHIP8_get_V_register(V_reg_id) = (uint8_t)random() & number;
+#ifdef COSMAC_VIP
+static inline void CHIP8_jump_with_offset(uint16_t address) {
+    regs.I = regs.V[0x0] + address;
+}
+#else
+static inline void CHIP8_jump_with_offset(uint8_t V_reg_id, uint16_t address) {
+    regs.I = regs.V[V_reg_id] + address;
+}
+#endif
+
+static inline void CHIP8_set_V_to_random(uint8_t V_reg_id, uint8_t number) {
+    regs.V[V_reg_id] = (uint8_t)random() & number;
 }
 
 static void CHIP8_draw_sprite(uint8_t VX_reg_id,
                               uint8_t VY_reg_id,
                               uint8_t height) {
     uint16_t I = regs.I;
-    uint8_t x = *CHIP8_get_V_register(VX_reg_id) & (WINDOW_WIDTH_PIXEL - 1);
-    uint8_t y = *CHIP8_get_V_register(VY_reg_id) & (WINDOW_HEIGHT_PIXEL - 1);
-    uint8_t VF = 0;
+    uint8_t x = regs.V[VX_reg_id] & (WINDOW_WIDTH_PIXEL - 1);
+    uint8_t y = regs.V[VY_reg_id] & (WINDOW_HEIGHT_PIXEL - 1);
+    uint8_t VF = 0x00;
 
     for (uint8_t i = 0; i < height && y < WINDOW_HEIGHT_PIXEL; i++, y++, I++) {
         const uint8_t sprite_row = memory[I];
@@ -268,70 +219,89 @@ static void CHIP8_draw_sprite(uint8_t VX_reg_id,
             if (old_pixel != new_pixel) {
                 CHIP8_GUI_Set_Pixel(state, X, y, new_pixel);
                 if (old_pixel)
-                    VF = 1;
+                    VF = 0x01;
             }
         }
     }
 
-    regs.VF = VF;
+    regs.V[0xF] = VF;
 }
 
-static void CHIP8_skip_if_key_pressed(uint8_t V_reg_id) {
+static inline void CHIP8_skip_if_key_pressed(uint8_t V_reg_id) {
     const uint8_t key_pressed = 0; // TODO: Get key pressed somehow
-    if (*CHIP8_get_V_register(V_reg_id) == key_pressed)
+    if (regs.V[V_reg_id] == key_pressed)
         regs.PC += 2;
 }
 
-static void CHIP8_skip_if_key_not_pressed(uint8_t V_reg_id) {
+static inline void CHIP8_skip_if_key_not_pressed(uint8_t V_reg_id) {
     const uint8_t key_pressed = 0; // TODO: Get key pressed somehow
-    if (*CHIP8_get_V_register(V_reg_id) != key_pressed)
+    if (regs.V[V_reg_id] == key_pressed)
         regs.PC += 2;
 }
 
-static void print_registers() {
-    const char *const
-        str = "\nI  = 0x%04X  PC = 0x%04X\n"
-              "V0 = 0x%02X  V1 = 0x%04X  V2 = 0x%04X  V3 = 0x%04X\n"
-              "V4 = 0x%02X  V5 = 0x%04X  V6 = 0x%04X  V7 = 0x%04X\n"
-              "V8 = 0x%02X  V9 = 0x%04X  VA = 0x%04X  VB = 0x%04X\n"
-              "VC = 0x%02X  VD = 0x%04X  VE = 0x%04X  VF = 0x%04X\n"
-              "delay = 0x%04X  sound = 0x%04X\n\n";
+static inline void CHIP8_set_V_to_delay(uint8_t V_reg_id) {
+    regs.V[V_reg_id] = regs.delay_timer;
+}
 
-    printf(str,
-           regs.I,
-           regs.PC,
-           regs.V0,
-           regs.V1,
-           regs.V2,
-           regs.V3,
-           regs.V4,
-           regs.V5,
-           regs.V6,
-           regs.V7,
-           regs.V8,
-           regs.V9,
-           regs.VA,
-           regs.VB,
-           regs.VC,
-           regs.VD,
-           regs.VE,
-           regs.VF,
-           regs.delay_timer,
-           regs.sound_timer);
+static inline void CHIP8_get_key(uint8_t V_reg_id) {
+    // TODO: block execution until key is pressed;
+    //       delay and sound are still decreased
+    const uint8_t get_key = 1;
+    regs.V[V_reg_id] = get_key;
+}
+
+static inline void CHIP8_set_delay_to_V(uint8_t V_reg_id) {
+    regs.delay_timer = regs.V[V_reg_id];
+}
+
+static inline void CHIP8_set_sound_to_V(uint8_t V_reg_id) {
+    regs.sound_timer = regs.V[V_reg_id];
+}
+
+static inline void CHIP8_add_to_I(uint8_t V_reg_id) {
+#ifdef COSMAC_VIP
+    regs.I += regs.V[V_reg_id];
+#else
+    const uint16_t new_I = regs.I + regs.V[V_reg_id];
+    regs.V[0xF] = new_I >= 0x0FFF ? 0x01 : 0x00;
+    regs.I = new_I & 0x0FFF;
+#endif
+}
+
+static inline void CHIP8_set_I_to_font_char(uint8_t V_reg_id) {
+    regs.I = (uint16_t)((regs.V[V_reg_id] & 0x0F) * FONT_CHAR_HEIGHT
+                        + FONT_START);
+}
+
+static inline void CHIP8_set_BCD(uint8_t V_reg_id) {
+    uint8_t VX_value = regs.V[V_reg_id];
+    memory[regs.I + 2] = VX_value % 10; // Ones
+    VX_value /= 10;
+    memory[regs.I + 1] = VX_value % 10; // Tens
+    VX_value /= 10;
+    memory[regs.I] = VX_value % 10; // Hundreds
+}
+
+static inline void CHIP8_regs_store(uint8_t V_reg_id) {
+    memcpy(memory + regs.I, regs.V, V_reg_id + 1);
+#ifdef COSMAC_VIP
+    regs.I += (uint16_t)(V_reg_id + 1);
+#endif
+}
+
+static inline void CHIP8_regs_load(uint8_t V_reg_id) {
+    memcpy(regs.V, memory + regs.I, V_reg_id + 1);
+#ifdef COSMAC_VIP
+    regs.I += (uint16_t)(V_reg_id + 1);
+#endif
 }
 
 static void CHIP8_loop(size_t program_size) {
     const size_t program_end = program_size + PROGRAM_OFFSET;
     bool increment_PC = true;
 
-    print_registers();
-
     while (true) {
-        increment_PC = true;
         const uint16_t opcode = CHIP8_fetch();
-        printf("opcode: 0x%04X\nfirst nibble: 0x%X\n",
-               opcode,
-               FIRST_NIBBLE(opcode));
         switch (FIRST_NIBBLE(opcode)) {
             case 0x0:
                 switch (ADDRESS(opcode)) {
@@ -355,12 +325,12 @@ static void CHIP8_loop(size_t program_size) {
                 increment_PC = false;
                 break;
             case 0x3:
-                CHIP8_skip_if_VX_eq_NN(SECOND_NIBBLE(opcode),
-                                       SECOND_BYTE(opcode));
+                CHIP8_skip_if_V_eq_NN(SECOND_NIBBLE(opcode),
+                                      SECOND_BYTE(opcode));
                 break;
             case 0x4:
-                CHIP8_skip_if_VX_neq_NN(SECOND_NIBBLE(opcode),
-                                        SECOND_BYTE(opcode));
+                CHIP8_skip_if_V_neq_NN(SECOND_NIBBLE(opcode),
+                                       SECOND_BYTE(opcode));
                 break;
             case 0x5:
                 if (FOURTH_NIBBLE(opcode) != 0x0) {
@@ -368,17 +338,17 @@ static void CHIP8_loop(size_t program_size) {
                     fprintf(stderr, "Unknown instruction: 0x%04X.\n", opcode);
                     break;
                 }
-                CHIP8_skip_if_VX_eq_VY(SECOND_NIBBLE(opcode),
-                                       THIRD_NIBBLE(opcode));
+                CHIP8_skip_if_V_eq_VY(SECOND_NIBBLE(opcode),
+                                      THIRD_NIBBLE(opcode));
                 break;
             case 0x6:
-                CHIP8_set_VX_to_NN(SECOND_NIBBLE(opcode), SECOND_BYTE(opcode));
+                CHIP8_set_V_to_NN(SECOND_NIBBLE(opcode), SECOND_BYTE(opcode));
                 break;
             case 0x7:
-                CHIP8_add_NN_to_VX(SECOND_NIBBLE(opcode), SECOND_BYTE(opcode));
+                CHIP8_add_NN_to_V(SECOND_NIBBLE(opcode), SECOND_BYTE(opcode));
                 break;
             case 0x8:
-                CHIP8_operation_on_V_registers(opcode);
+                CHIP8_operation_on_registers(opcode);
                 break;
             case 0x9:
                 if (FOURTH_NIBBLE(opcode) != 0x0) {
@@ -393,7 +363,11 @@ static void CHIP8_loop(size_t program_size) {
                 regs.I = ADDRESS(opcode);
                 break;
             case 0xB:
-                regs.PC = regs.V0 + ADDRESS(opcode);
+#ifdef COSMAC_VIP
+                CHIP8_jump_with_offset(ADDRESS(opcode));
+#else
+                CHIP8_jump_with_offset(SECOND_NIBBLE(opcode), ADDRESS(opcode));
+#endif
                 increment_PC = false;
                 break;
             case 0xC:
@@ -423,22 +397,31 @@ static void CHIP8_loop(size_t program_size) {
             case 0xF:
                 switch (SECOND_BYTE(opcode)) {
                     case 0x07:
+                        CHIP8_set_V_to_delay(SECOND_NIBBLE(opcode));
                         break;
                     case 0x0A:
+                        CHIP8_get_key(SECOND_NIBBLE(opcode));
                         break;
                     case 0x15:
+                        CHIP8_set_delay_to_V(SECOND_BYTE(opcode));
                         break;
                     case 0x18:
+                        CHIP8_set_sound_to_V(SECOND_BYTE(opcode));
                         break;
                     case 0x1E:
+                        CHIP8_add_to_I(SECOND_NIBBLE(opcode));
                         break;
                     case 0x29:
+                        CHIP8_set_I_to_font_char(SECOND_NIBBLE(opcode));
                         break;
                     case 0x33:
+                        CHIP8_set_BCD(SECOND_NIBBLE(opcode));
                         break;
                     case 0x55:
+                        CHIP8_regs_store(SECOND_NIBBLE(opcode));
                         break;
                     case 0x65:
+                        CHIP8_regs_load(SECOND_NIBBLE(opcode));
                         break;
                     default:
                         // TODO: handle error and cleanup
@@ -449,19 +432,26 @@ static void CHIP8_loop(size_t program_size) {
                 break;
         }
 
+        // TODO: probably, I don't know
+        // if (regs.delay_timer > 0)
+        //     regs.delay_timer--;
+        // if (regs.sound_timer > 0)
+        //     regs.sound_timer--;
+
         if (increment_PC) {
             regs.PC += 2;
             if (regs.PC >= program_end)
                 break;
-        }
-        print_registers();
+        } else
+            increment_PC = true;
     }
-    print_registers();
+    // TODO: use something else to stop the program
     getchar();
 }
 
 void CHIP8_start(const char *filename) {
-    const size_t program_size = CHIP8_load_program(filename);
+    CHIP8_load_font(memory);
+    const size_t program_size = CHIP8_load_program(filename, memory);
     state = CHIP8_GUI_init();
     srandom((unsigned int)time(nullptr));
 
