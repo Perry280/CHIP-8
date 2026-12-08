@@ -1,9 +1,7 @@
-#ifndef CHIP_8_GUI_H
-#define CHIP_8_GUI_H
+#ifndef CHIP8_GUI_H
+#define CHIP8_GUI_H
 
 #include <SDL3/SDL.h>
-#include <stddef.h>
-#include <stdint.h>
 
 #define PIXEL_SIZE          20
 #define WINDOW_WIDTH_PIXEL  64

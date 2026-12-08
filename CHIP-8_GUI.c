@@ -1,8 +1,6 @@
 #include "CHIP-8_GUI.h"
 #include <SDL3/SDL_render.h>
-#include <stdint.h>
 #include <stdlib.h>
-#include <string.h>
 
 CHIP8_GUI_State *CHIP8_GUI_init(void) {
     constexpr int width = PIXEL_SIZE * WINDOW_WIDTH_PIXEL;
