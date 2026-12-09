@@ -10,6 +10,7 @@
 #define STACK_MAX_DEPTH  (12u)
 #define FONT_START       (0x050u)
 #define FONT_CHAR_HEIGHT (5u)
+#define SPRITE_WIDTH     (8u)
 
 #define FIRST_NIBBLE(opcode)  ((uint8_t)(((opcode) & 0xF000) >> 12))
 #define SECOND_NIBBLE(opcode) ((uint8_t)(((opcode) & 0x0F00) >> 8))
@@ -30,6 +31,6 @@ typedef struct CHIP8_Registers {
     uint8_t sound_timer;
 } CHIP8_Registers;
 
-void CHIP8_start(const char *filename);
+void CHIP8_start(const char *restrict filename);
 
 #endif

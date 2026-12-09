@@ -56,15 +56,15 @@ CHIP8_GUI_State *CHIP8_GUI_init(void) {
     state->window = window;
     state->renderer = renderer;
 
-    CHIP8_GUI_Clear(state);
+    CHIP8_GUI_clear(state);
 
     return state;
 
 CLEANUP:
-    if (window != nullptr)
-        SDL_DestroyWindow(window);
     if (renderer != nullptr)
         SDL_DestroyRenderer(renderer);
+    if (window != nullptr)
+        SDL_DestroyWindow(window);
     if (state != nullptr)
         SDL_free(state);
 
@@ -86,21 +86,31 @@ void CHIP8_GUI_free(CHIP8_GUI_State *state) {
     SDL_Quit();
 }
 
-void CHIP8_GUI_Set_Pixel(CHIP8_GUI_State *state,
-                         uint64_t x,
-                         uint64_t y,
-                         bool colour) {
-    const uint8_t rgb = colour ? 255 : 0;
-    const SDL_FRect rect = {.x = (float)(x * PIXEL_SIZE),
-                            .y = (float)(y * PIXEL_SIZE),
-                            .w = (float)PIXEL_SIZE,
-                            .h = (float)PIXEL_SIZE};
-    state->pixels[PIXEL_INDEX(x, y)] = colour;
+void CHIP8_GUI_update_screen(CHIP8_GUI_State *state) {
+    SDL_FRect rect = {.x = 0,
+                      .y = 0,
+                      .w = (float)PIXEL_SIZE,
+                      .h = (float)PIXEL_SIZE};
+
+    if (!SDL_SetRenderDrawColor(state->renderer, 0, 0, 0, SDL_ALPHA_OPAQUE)) {
+        SDL_LogError(SDL_LOG_PRIORITY_CRITICAL,
+                     "CHIP-8 GUI: render draw colour failed: %s",
+                     SDL_GetError());
+
+        goto CLEANUP;
+    }
+
+    if (!SDL_RenderClear(state->renderer)) {
+        SDL_LogError(SDL_LOG_PRIORITY_CRITICAL,
+                     "CHIP-8 GUI: render clear failed: %s",
+                     SDL_GetError());
+        goto CLEANUP;
+    }
 
     if (!SDL_SetRenderDrawColor(state->renderer,
-                                rgb,
-                                rgb,
-                                rgb,
+                                255,
+                                255,
+                                255,
                                 SDL_ALPHA_OPAQUE)) {
         SDL_LogError(SDL_LOG_PRIORITY_CRITICAL,
                      "CHIP-8 GUI: render draw colour failed: %s",
@@ -109,12 +119,22 @@ void CHIP8_GUI_Set_Pixel(CHIP8_GUI_State *state,
         goto CLEANUP;
     }
 
-    if (!SDL_RenderFillRect(state->renderer, &rect)) {
-        SDL_LogError(SDL_LOG_PRIORITY_CRITICAL,
-                     "CHIP-8 GUI: render fill rect failed: %s",
-                     SDL_GetError());
-        goto CLEANUP;
+    size_t i = 0;
+    for (size_t y = 0; y < WINDOW_HEIGHT_PIXEL; y++) {
+        for (size_t x = 0; x < WINDOW_WIDTH_PIXEL; x++, i++) {
+            if (state->pixels[i]) {
+                rect.x = (float)(x * PIXEL_SIZE);
+                if (!SDL_RenderFillRect(state->renderer, &rect)) {
+                    SDL_LogError(SDL_LOG_PRIORITY_CRITICAL,
+                                 "CHIP-8 GUI: render fill rect failed: %s",
+                                 SDL_GetError());
+                    goto CLEANUP;
+                }
+            }
+        }
+        rect.y += PIXEL_SIZE;
     }
+
     if (!SDL_RenderPresent(state->renderer)) {
         SDL_LogError(SDL_LOG_PRIORITY_CRITICAL,
                      "CHIP-8 GUI: render present failed: %s",
@@ -129,7 +149,7 @@ CLEANUP:
     exit(EXIT_FAILURE);
 }
 
-void CHIP8_GUI_Clear(CHIP8_GUI_State *state) {
+void CHIP8_GUI_clear(CHIP8_GUI_State *state) {
     memset(state->pixels, 0, state->size);
     if (!SDL_SetRenderDrawColor(state->renderer, 0, 0, 0, SDL_ALPHA_OPAQUE)) {
         SDL_LogError(SDL_LOG_PRIORITY_CRITICAL,

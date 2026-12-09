@@ -17,25 +17,25 @@ void CHIP8_print_registers(const CHIP8_Registers *regs) {
            regs->SP,
            regs->delay_timer,
            regs->sound_timer,
-           regs->V[0x00],
-           regs->V[0x01],
-           regs->V[0x02],
-           regs->V[0x03],
-           regs->V[0x04],
-           regs->V[0x05],
-           regs->V[0x06],
-           regs->V[0x07],
-           regs->V[0x08],
-           regs->V[0x09],
-           regs->V[0x0A],
-           regs->V[0x0B],
-           regs->V[0x0C],
-           regs->V[0x0D],
-           regs->V[0x0E],
-           regs->V[0x0F]);
+           regs->V[0x0],
+           regs->V[0x1],
+           regs->V[0x2],
+           regs->V[0x3],
+           regs->V[0x4],
+           regs->V[0x5],
+           regs->V[0x6],
+           regs->V[0x7],
+           regs->V[0x8],
+           regs->V[0x9],
+           regs->V[0xA],
+           regs->V[0xB],
+           regs->V[0xC],
+           regs->V[0xD],
+           regs->V[0xE],
+           regs->V[0xF]);
 }
 
-void CHIP8_load_font(uint8_t memory[MEMORY_SIZE]) {
+void CHIP8_load_font(uint8_t memory[restrict MEMORY_SIZE]) {
     constexpr uint8_t font[] = {
         0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
         0x20, 0x60, 0x20, 0x20, 0x70, // 1
@@ -57,7 +57,8 @@ void CHIP8_load_font(uint8_t memory[MEMORY_SIZE]) {
     memcpy(memory + FONT_START, font, sizeof(font));
 }
 
-size_t CHIP8_load_program(const char *filename, uint8_t memory[MEMORY_SIZE]) {
+size_t CHIP8_load_program(const char *restrict filename,
+                          uint8_t memory[restrict MEMORY_SIZE]) {
     FILE *f = fopen(filename, "rb");
     if (f == nullptr) {
         fprintf(stderr, "CHIP-8: Error: Program not found.\n");

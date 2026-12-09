@@ -3,11 +3,11 @@
 
 #include <SDL3/SDL.h>
 
-#define PIXEL_SIZE          20
-#define WINDOW_WIDTH_PIXEL  64
-#define WINDOW_HEIGHT_PIXEL 32
+#define PIXEL_SIZE          20u
+#define WINDOW_WIDTH_PIXEL  64u
+#define WINDOW_HEIGHT_PIXEL 32u
 
-#define PIXEL_INDEX(x, y) ((x) * WINDOW_WIDTH_PIXEL + (y))
+#define PIXEL_INDEX(x, y) ((x) + (y) * WINDOW_WIDTH_PIXEL)
 
 typedef struct CHIP8_GUI_State {
     SDL_Window *window;
@@ -18,10 +18,7 @@ typedef struct CHIP8_GUI_State {
 
 CHIP8_GUI_State *CHIP8_GUI_init(void);
 void CHIP8_GUI_free(CHIP8_GUI_State *state);
-void CHIP8_GUI_Set_Pixel(CHIP8_GUI_State *state,
-                         uint64_t x,
-                         uint64_t y,
-                         bool colour);
-void CHIP8_GUI_Clear(CHIP8_GUI_State *state);
+void CHIP8_GUI_update_screen(CHIP8_GUI_State *state);
+void CHIP8_GUI_clear(CHIP8_GUI_State *state);
 
 #endif
