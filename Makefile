@@ -8,7 +8,7 @@ OBJS_DIR := .objs
 DEPS_DIR := .deps
 
 BINS := CHIP-8_main
-SRCS := CHIP-8_main.c CHIP-8.c CHIP-8_helper.c CHIP-8_GUI.c
+SRCS := CHIP-8_main.c CHIP-8.c CHIP-8_GUI.c CHIP-8_helper.c CHIP-8_errors.c
 OBJS := $(addprefix $(OBJS_DIR)/, $(SRCS:.c=.o))
 DEPS := $(addprefix $(DEPS_DIR)/, $(SRCS:.c=.d))
 

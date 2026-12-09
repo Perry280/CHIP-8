@@ -5,37 +5,37 @@
 #include <stdlib.h>
 #include <string.h>
 
-void CHIP8_print_registers(const CHIP8_Registers *regs) {
+void CHIP8_print_registers(const CHIP8_State *state) {
     printf("\nPC    = 0x%04X  I     = 0x%04X  SP    = %" PRIu8 "\n"
            "delay = 0x%04X  sound = 0x%04X\n"
            "V0 = 0x%02X  V1 = 0x%04X  V2 = 0x%04X  V3 = 0x%04X\n"
            "V4 = 0x%02X  V5 = 0x%04X  V6 = 0x%04X  V7 = 0x%04X\n"
            "V8 = 0x%02X  V9 = 0x%04X  VA = 0x%04X  VB = 0x%04X\n"
            "VC = 0x%02X  VD = 0x%04X  VE = 0x%04X  VF = 0x%04X\n\n",
-           regs->PC,
-           regs->I,
-           regs->SP,
-           regs->delay_timer,
-           regs->sound_timer,
-           regs->V[0x0],
-           regs->V[0x1],
-           regs->V[0x2],
-           regs->V[0x3],
-           regs->V[0x4],
-           regs->V[0x5],
-           regs->V[0x6],
-           regs->V[0x7],
-           regs->V[0x8],
-           regs->V[0x9],
-           regs->V[0xA],
-           regs->V[0xB],
-           regs->V[0xC],
-           regs->V[0xD],
-           regs->V[0xE],
-           regs->V[0xF]);
+           state->PC,
+           state->I,
+           state->SP,
+           state->delay_timer,
+           state->sound_timer,
+           state->V[0x0],
+           state->V[0x1],
+           state->V[0x2],
+           state->V[0x3],
+           state->V[0x4],
+           state->V[0x5],
+           state->V[0x6],
+           state->V[0x7],
+           state->V[0x8],
+           state->V[0x9],
+           state->V[0xA],
+           state->V[0xB],
+           state->V[0xC],
+           state->V[0xD],
+           state->V[0xE],
+           state->V[0xF]);
 }
 
-void CHIP8_load_font(uint8_t memory[restrict MEMORY_SIZE]) {
+void CHIP8_load_font(CHIP8_State *state) {
     constexpr uint8_t font[] = {
         0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
         0x20, 0x60, 0x20, 0x20, 0x70, // 1
@@ -54,12 +54,11 @@ void CHIP8_load_font(uint8_t memory[restrict MEMORY_SIZE]) {
         0xF0, 0x80, 0xF0, 0x80, 0xF0, // E
         0xF0, 0x80, 0xF0, 0x80, 0x80  // F
     };
-    memcpy(memory + FONT_START, font, sizeof(font));
+    memcpy(state->memory + FONT_START, font, sizeof(font));
 }
 
-size_t CHIP8_load_program(const char *restrict filename,
-                          uint8_t memory[restrict MEMORY_SIZE]) {
-    FILE *f = fopen(filename, "rb");
+size_t CHIP8_load_program(const char *restrict filename, CHIP8_State *state) {
+    FILE *const f = fopen(filename, "rb");
     if (f == nullptr) {
         fprintf(stderr, "CHIP-8: Error: Program not found.\n");
         goto CLEANUP;
@@ -77,9 +76,12 @@ size_t CHIP8_load_program(const char *restrict filename,
         goto CLEANUP;
     }
 
-    if (fread(memory + PROGRAM_OFFSET, sizeof(uint8_t), (size_t)program_size, f)
+    if (fread(state->memory + PROGRAM_OFFSET,
+              sizeof(uint8_t),
+              (size_t)program_size,
+              f)
         != (size_t)program_size) {
-        fprintf(stderr, "CHIP-8: Error: Could not import program.\n");
+        fprintf(stderr, "CHIP-8: Error: Could not load program.\n");
         goto CLEANUP;
     }
 

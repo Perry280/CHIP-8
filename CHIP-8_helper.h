@@ -4,9 +4,8 @@
 #include "CHIP-8.h"
 #include <stddef.h>
 
-void CHIP8_print_registers(const CHIP8_Registers *regs);
-void CHIP8_load_font(uint8_t memory[restrict MEMORY_SIZE]);
-size_t CHIP8_load_program(const char *restrict filename,
-                          uint8_t memory[restrict MEMORY_SIZE]);
+void CHIP8_print_registers(const CHIP8_State *state);
+void CHIP8_load_font(CHIP8_State *state);
+size_t CHIP8_load_program(const char *restrict filename, CHIP8_State *state);
 
 #endif

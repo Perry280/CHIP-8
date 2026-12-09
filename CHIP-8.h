@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#define N_V_REGISTERS    (16u)
 #define MEMORY_SIZE_BIT  (12u)
 #define MEMORY_SIZE      ((uint16_t)(1 << MEMORY_SIZE_BIT))
 #define PROGRAM_OFFSET   (0x200u)
@@ -20,16 +21,19 @@
 #define SECOND_BYTE(opcode) ((uint8_t)((opcode) & 0x00FF))
 #define ADDRESS(opcode)     ((uint16_t)((opcode) & 0x0FFF))
 
-typedef struct CHIP8_Registers {
+typedef struct CHIP8_State {
     uint16_t PC;
     uint16_t I;
     uint8_t SP;
 
-    uint8_t V[16];
-
     uint8_t delay_timer;
     uint8_t sound_timer;
-} CHIP8_Registers;
+
+    uint8_t V[N_V_REGISTERS];
+
+    uint8_t memory[MEMORY_SIZE];
+    uint8_t stack[STACK_SIZE];
+} CHIP8_State;
 
 void CHIP8_start(const char *restrict filename);
 

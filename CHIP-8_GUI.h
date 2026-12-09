@@ -17,8 +17,8 @@ typedef struct CHIP8_GUI_State {
 } CHIP8_GUI_State;
 
 CHIP8_GUI_State *CHIP8_GUI_init(void);
-void CHIP8_GUI_free(CHIP8_GUI_State *state);
-void CHIP8_GUI_update_screen(CHIP8_GUI_State *state);
-void CHIP8_GUI_clear(CHIP8_GUI_State *state);
+void CHIP8_GUI_free(CHIP8_GUI_State *gui);
+void CHIP8_GUI_update_screen(CHIP8_GUI_State *gui);
+void CHIP8_GUI_clear(CHIP8_GUI_State *gui);
 
 #endif
