@@ -57,7 +57,7 @@ void CHIP8_load_font(CHIP8_State *state) {
     memcpy(state->memory + FONT_START, font, sizeof(font));
 }
 
-size_t CHIP8_load_program(const char *restrict filename, CHIP8_State *state) {
+void CHIP8_load_program(const char *restrict filename, CHIP8_State *state) {
     FILE *const f = fopen(filename, "rb");
     if (f == nullptr) {
         fprintf(stderr, "CHIP-8: Error: Program not found.\n");
@@ -86,7 +86,7 @@ size_t CHIP8_load_program(const char *restrict filename, CHIP8_State *state) {
     }
 
     fclose(f);
-    return (size_t)program_size;
+    return;
 
 CLEANUP:
     if (f != nullptr)

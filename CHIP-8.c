@@ -312,6 +312,9 @@ static inline void CHIP8_set_BCD(uint8_t V_reg_id) {
 }
 
 static inline void CHIP8_regs_store(uint8_t V_reg_id) {
+    if (state.I + V_reg_id + 1 >= MEMORY_SIZE)
+        CHIP8_ERROR_invalid_address(&state);
+
     memcpy(state.memory + state.I, state.V, V_reg_id + 1);
 #ifdef COSMAC_VIP
     state.I += (uint16_t)(V_reg_id + 1);
@@ -319,74 +322,76 @@ static inline void CHIP8_regs_store(uint8_t V_reg_id) {
 }
 
 static inline void CHIP8_regs_load(uint8_t V_reg_id) {
+    if (state.I + V_reg_id + 1 >= MEMORY_SIZE)
+        CHIP8_ERROR_invalid_address(&state);
+
     memcpy(state.V, state.memory + state.I, V_reg_id + 1);
 #ifdef COSMAC_VIP
     state.I += (uint16_t)(V_reg_id + 1);
 #endif
 }
 
-static void CHIP8_loop(size_t program_size) {
-    const uint16_t program_end = (uint16_t)(program_size + PROGRAM_OFFSET);
-    bool increment_PC = true;
+static void CHIP8_execute(uint16_t opcode) {
+    switch (FIRST_NIBBLE(opcode)) {
+        case 0x0:
+            switch (ADDRESS(opcode)) {
+                case 0x0E0:
+                    CHIP8_GUI_clear(state.gui);
+                    break;
+                case 0x0EE:
+                    CHIP8_subroutine_return();
+                    break;
+                default:
+                    CHIP8_ERROR_not_implemented(&state, opcode);
+            }
+            state.PC += 2;
+            break;
+        case 0x1:
+            CHIP8_set_PC(ADDRESS(opcode));
+            break;
+        case 0x2:
+            CHIP8_call_subroutine(ADDRESS(opcode));
+            break;
+        case 0x3:
+            CHIP8_skip_if_V_eq_NN(SECOND_NIBBLE(opcode), SECOND_BYTE(opcode));
+            state.PC += 2;
+            break;
+        case 0x4:
+            CHIP8_skip_if_V_neq_NN(SECOND_NIBBLE(opcode), SECOND_BYTE(opcode));
+            state.PC += 2;
+            break;
+        case 0x5:
+            if (FOURTH_NIBBLE(opcode) != 0x0)
+                CHIP8_ERROR_unknown_instruction(&state, opcode);
 
-    while (true) {
-        const uint16_t opcode = CHIP8_fetch();
-        switch (FIRST_NIBBLE(opcode)) {
-            case 0x0:
-                switch (ADDRESS(opcode)) {
-                    case 0x0E0:
-                        CHIP8_GUI_clear(gui);
-                        break;
-                    case 0x0EE:
-                        CHIP8_subroutine_return();
-                        break;
-                    default:
-                        CHIP8_ERROR_not_implemented(&state, gui, opcode);
-                }
-                break;
-            case 0x1:
-                CHIP8_set_PC(ADDRESS(opcode));
-                increment_PC = false;
-                break;
-            case 0x2:
-                CHIP8_call_subroutine(ADDRESS(opcode));
-                increment_PC = false;
-                break;
-            case 0x3:
-                CHIP8_skip_if_V_eq_NN(SECOND_NIBBLE(opcode),
-                                      SECOND_BYTE(opcode));
-                break;
-            case 0x4:
-                CHIP8_skip_if_V_neq_NN(SECOND_NIBBLE(opcode),
-                                       SECOND_BYTE(opcode));
-                break;
-            case 0x5:
-                if (FOURTH_NIBBLE(opcode) != 0x0)
-                    CHIP8_ERROR_unknown_instruction(&state, gui, opcode);
+            CHIP8_skip_if_V_eq_VY(SECOND_NIBBLE(opcode), THIRD_NIBBLE(opcode));
+            state.PC += 2;
+            break;
+        case 0x6:
+            CHIP8_set_V_to_NN(SECOND_NIBBLE(opcode), SECOND_BYTE(opcode));
+            state.PC += 2;
+            break;
+        case 0x7:
+            CHIP8_add_NN_to_V(SECOND_NIBBLE(opcode), SECOND_BYTE(opcode));
+            state.PC += 2;
+            break;
+        case 0x8:
+            CHIP8_operation_on_registers(opcode);
+            state.PC += 2;
+            break;
+        case 0x9:
+            if (FOURTH_NIBBLE(opcode) != 0x0)
+                CHIP8_ERROR_unknown_instruction(&state, opcode);
 
-                CHIP8_skip_if_V_eq_VY(SECOND_NIBBLE(opcode),
-                                      THIRD_NIBBLE(opcode));
-                break;
-            case 0x6:
-                CHIP8_set_V_to_NN(SECOND_NIBBLE(opcode), SECOND_BYTE(opcode));
-                break;
-            case 0x7:
-                CHIP8_add_NN_to_V(SECOND_NIBBLE(opcode), SECOND_BYTE(opcode));
-                break;
-            case 0x8:
-                CHIP8_operation_on_registers(opcode);
-                break;
-            case 0x9:
-                if (FOURTH_NIBBLE(opcode) != 0x0)
-                    CHIP8_ERROR_unknown_instruction(&state, gui, opcode);
-
-                CHIP8_skip_if_VX_neq_VY(SECOND_NIBBLE(opcode),
-                                        THIRD_NIBBLE(opcode));
-                break;
-            case 0xA:
-                CHIP_set_index(ADDRESS(opcode));
-                break;
-            case 0xB:
+            CHIP8_skip_if_VX_neq_VY(SECOND_NIBBLE(opcode),
+                                    THIRD_NIBBLE(opcode));
+            state.PC += 2;
+            break;
+        case 0xA:
+            CHIP_set_index(ADDRESS(opcode));
+            state.PC += 2;
+            break;
+        case 0xB:
 #ifdef COSMAC_VIP
             CHIP8_set_index_with_offset(ADDRESS(opcode));
 #else
@@ -453,29 +458,40 @@ static void CHIP8_loop(size_t program_size) {
     }
 }
 
-        // TODO: probably, I don't know
-        // if (state.delay_timer > 0)
-        //     state.delay_timer--;
-        // if (state.sound_timer > 0)
-        //     state.sound_timer--;
+static void CHIP8_loop() {
+    bool quit = false;
+    uint64_t accumulator = 0;
+    uint64_t cur_time = SDL_GetTicksNS();
 
-        if (increment_PC) {
-            state.PC += 2;
-            if (state.PC >= program_end)
-                break;
-        } else
-            increment_PC = true;
+    while (!quit) {
+        const uint64_t new_time = SDL_GetTicksNS();
+        uint64_t time_diff = new_time - cur_time;
+        if (time_diff > NANOSECONDS >> 2)
+            time_diff = NANOSECONDS >> 2;
+        cur_time = new_time;
+
+        accumulator += time_diff;
+
+        while (accumulator >= FRAME_TIME) {
+            for (uint64_t i = 0; i < CYCLES_PER_FRAME; i++)
+                CHIP8_execute(CHIP8_fetch());
+
+            if (state.delay_timer > 0)
+                state.delay_timer--;
+            if (state.sound_timer > 0)
+                state.sound_timer--;
+
+            accumulator -= FRAME_TIME;
+        }
+
+        CHIP8_GUI_present(state.gui);
     }
-    // TODO: use something else to stop the program
-    SDL_Delay(5000u);
 }
 
 void CHIP8_start(const char *restrict filename) {
-    CHIP8_load_font(&state);
-    const size_t program_size = CHIP8_load_program(filename, &state);
-    gui = CHIP8_GUI_init();
-    srandom((unsigned int)time(nullptr));
+    CHIP8_init(filename);
 
-    CHIP8_loop(program_size);
-    CHIP8_GUI_free(gui);
+    CHIP8_loop();
+
+    CHIP8_GUI_free(state.gui);
 }

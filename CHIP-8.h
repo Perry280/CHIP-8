@@ -15,6 +15,12 @@
 #define FONT_CHAR_HEIGHT (5u)
 #define SPRITE_WIDTH     (8u)
 
+#define REFRESH_RATE     (60u)
+#define NANOSECONDS      (1000000000u) // nanoseconds in a second
+#define FRAME_TIME       ((uint64_t)(NANOSECONDS / REFRESH_RATE))
+#define IPS              (660u) // Must be between 500 and 1000
+#define CYCLES_PER_FRAME ((uint64_t)(IPS / REFRESH_RATE))
+
 #define FIRST_NIBBLE(opcode)  ((uint8_t)(((opcode) & 0xF000) >> 12))
 #define SECOND_NIBBLE(opcode) ((uint8_t)(((opcode) & 0x0F00) >> 8))
 #define THIRD_NIBBLE(opcode)  ((uint8_t)(((opcode) & 0x00F0) >> 4))
