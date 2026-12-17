@@ -3,12 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-void CHIP8_ERROR_unknown_instruction(const CHIP8_State *state,
-                                     uint16_t opcode) {
-    fprintf(stderr,
-            "CHIP-8: Error: Unknown instruction at 0x%03X: 0x%04X.\n",
-            state->PC,
-            opcode);
+void CHIP8_ERROR_unknown_instruction(const CHIP8_State *state, uint16_t opcode) {
+    fprintf(stderr, "CHIP-8: Error: Unknown instruction at 0x%03X: 0x%04X.\n", state->PC, opcode);
     CHIP8_GUI_free(state->gui);
     exit(EXIT_FAILURE);
 }
@@ -22,30 +18,33 @@ void CHIP8_ERROR_not_implemented(const CHIP8_State *state, uint16_t opcode) {
     exit(EXIT_FAILURE);
 }
 
-void CHIP8_ERROR_stack_overflow(const CHIP8_State *state) {
+void CHIP8_ERROR_stack_overflow(const CHIP8_State *state, uint16_t opcode) {
     fprintf(stderr,
             "CHIP-8: Error: Stack depth limit excedeed.\n"
-            "               Last instruction executed at 0x%03X.\n",
-            state->PC);
+            "               Last instruction executed at 0x%03X: 0x%04X.\n",
+            state->PC,
+            opcode);
     CHIP8_GUI_free(state->gui);
     exit(EXIT_FAILURE);
 }
 
-void CHIP8_ERROR_stack_empty(const CHIP8_State *state) {
+void CHIP8_ERROR_stack_empty(const CHIP8_State *state, uint16_t opcode) {
     fprintf(stderr,
             "CHIP-8: Error: No data on the stack.\n"
-            "               Last instruction executed at 0x%03X.\n",
-            state->PC);
+            "               Last instruction executed at 0x%03X: 0x%04X.\n",
+            state->PC,
+            opcode);
     CHIP8_GUI_free(state->gui);
     exit(EXIT_FAILURE);
 }
 
-void CHIP8_ERROR_invalid_address(const CHIP8_State *state) {
+void CHIP8_ERROR_invalid_address(const CHIP8_State *state, uint16_t opcode) {
     fprintf(stderr,
             "CHIP-8: Error: Invalid memory address access."
             "               Valid address range: 0x000 - 0xFFF.\n"
-            "               Last instruction executed at 0x%03X.\n",
-            state->PC);
+            "               Last instruction executed at 0x%03X: 0x%04X.\n",
+            state->PC,
+            opcode);
     CHIP8_GUI_free(state->gui);
     exit(EXIT_FAILURE);
 }
