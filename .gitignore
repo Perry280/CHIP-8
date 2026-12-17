@@ -2,4 +2,4 @@
 *.d
 .objs/
 .deps/
-CHIP-8_main
+CHIP-8
