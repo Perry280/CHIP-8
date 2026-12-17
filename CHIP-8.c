@@ -9,7 +9,13 @@
 #include <time.h>
 
 static CHIP8_State state = {.PC = PROGRAM_OFFSET};
-static CHIP8_GUI_State *gui = nullptr;
+
+static void CHIP8_init(const char *restrict filename) {
+    CHIP8_load_program(filename, &state);
+    state.gui = CHIP8_GUI_init();
+    CHIP8_load_font(&state);
+    srandom((unsigned int)time(nullptr));
+}
 
 #if __STDC_ENDIAN_NATIVE__ == __STDC_ENDIAN_BIG__
 static inline uint16_t CHIP8_fetch() {
@@ -18,9 +24,9 @@ static inline uint16_t CHIP8_fetch() {
 
 static inline void CHIP8_call_subroutine(uint16_t address) {
     if (state.SP == STACK_MAX_DEPTH << 1)
-        CHIP8_ERROR_stack_overflow(&state, gui);
+        CHIP8_ERROR_stack_overflow(&state);
     if (address == MEMORY_SIZE - 1)
-        CHIP8_ERROR_invalid_address(&state, gui);
+        CHIP8_ERROR_invalid_address(&state);
     *(uint16_t *)(state.stack + state.SP) = state.PC;
     state.SP += 2;
     state.PC = address;
@@ -28,7 +34,7 @@ static inline void CHIP8_call_subroutine(uint16_t address) {
 
 static inline void CHIP8_subroutine_return() {
     if (state.SP == 0)
-        CHIP8_ERROR_stack_underflow(&state, gui);
+        CHIP8_ERROR_stack_empty(&state);
     state.SP -= 2;
     state.PC = *(uint16_t *)(state.stack + state.SP);
 }
@@ -39,9 +45,9 @@ static inline uint16_t CHIP8_fetch() {
 
 static inline void CHIP8_call_subroutine(uint16_t address) {
     if (state.SP == STACK_MAX_DEPTH << 1)
-        CHIP8_ERROR_stack_overflow(&state, gui);
+        CHIP8_ERROR_stack_overflow(&state);
     if (address == MEMORY_SIZE - 1)
-        CHIP8_ERROR_invalid_address(&state, gui);
+        CHIP8_ERROR_invalid_address(&state);
     state.stack[state.SP++] = (uint8_t)((state.PC & 0xFF00) >> 8);
     state.stack[state.SP++] = (uint8_t)(state.PC & 0x00FF);
     state.PC = address;
@@ -49,7 +55,7 @@ static inline void CHIP8_call_subroutine(uint16_t address) {
 
 static inline void CHIP8_subroutine_return() {
     if (state.SP == 0)
-        CHIP8_ERROR_stack_underflow(&state, gui);
+        CHIP8_ERROR_stack_empty(&state);
     state.SP -= 2;
     state.PC = (uint16_t)(state.stack[state.SP] << 8)
                | state.stack[state.SP + 1];
@@ -60,7 +66,7 @@ static inline void CHIP8_subroutine_return() {
 
 static inline void CHIP8_set_PC(uint16_t address) {
     if (address == MEMORY_SIZE - 1)
-        CHIP8_ERROR_invalid_address(&state, gui);
+        CHIP8_ERROR_invalid_address(&state);
 
     state.PC = address;
 }
@@ -193,7 +199,7 @@ static void CHIP8_operation_on_registers(uint16_t opcode) {
             break;
 #endif
         default:
-            CHIP8_ERROR_unknown_instruction(&state, gui, opcode);
+            CHIP8_ERROR_unknown_instruction(&state, opcode);
     }
 }
 
@@ -225,17 +231,17 @@ static void CHIP8_draw_sprite(uint8_t VX_reg_id,
     uint8_t VF = 0x00;
 
     if (y + height < WINDOW_HEIGHT_PIXEL && I + height >= MEMORY_SIZE)
-        CHIP8_ERROR_invalid_address(&state, gui);
+        CHIP8_ERROR_invalid_address(&state);
 
     for (uint8_t i = 0; i < height && y < WINDOW_HEIGHT_PIXEL; i++, y++, I++) {
         const uint8_t sprite_row = state.memory[I];
         uint8_t X = x;
         for (uint8_t j = 0; j < SPRITE_WIDTH && X < WINDOW_WIDTH_PIXEL;
              j++, X++) {
-            const bool old_pixel = gui->pixels[PIXEL_INDEX(X, y)];
+            const bool old_pixel = state.gui->pixels[PIXEL_INDEX(X, y)];
             const bool new_pixel = (bool)(sprite_row & (1 << (7 - j)));
             if (old_pixel != new_pixel) {
-                gui->pixels[PIXEL_INDEX(X, y)] = new_pixel;
+                state.gui->pixels[PIXEL_INDEX(X, y)] = new_pixel;
                 if (old_pixel)
                     VF = 0x01;
             }
@@ -243,7 +249,7 @@ static void CHIP8_draw_sprite(uint8_t VX_reg_id,
     }
     state.V[0xF] = VF;
 
-    CHIP8_GUI_update_screen(gui);
+    CHIP8_GUI_update_screen(state.gui);
 }
 
 static inline void CHIP8_skip_if_key_pressed(uint8_t V_reg_id) {
@@ -295,7 +301,7 @@ static inline void CHIP8_set_I_to_font_char(uint8_t V_reg_id) {
 static inline void CHIP8_set_BCD(uint8_t V_reg_id) {
     const uint16_t I = state.I;
     if (I + 2 >= MEMORY_SIZE)
-        CHIP8_ERROR_invalid_address(&state, gui);
+        CHIP8_ERROR_invalid_address(&state);
 
     uint8_t VX_value = state.V[V_reg_id];
     state.memory[I + 2] = VX_value % 10; // Ones
@@ -382,68 +388,70 @@ static void CHIP8_loop(size_t program_size) {
                 break;
             case 0xB:
 #ifdef COSMAC_VIP
-                CHIP8_set_index_with_offset(ADDRESS(opcode));
+            CHIP8_set_index_with_offset(ADDRESS(opcode));
 #else
-                CHIP8_set_index_with_offset(SECOND_NIBBLE(opcode),
-                                            ADDRESS(opcode));
+            CHIP8_set_index_with_offset(SECOND_NIBBLE(opcode), ADDRESS(opcode));
 #endif
-                increment_PC = false;
-                break;
-            case 0xC:
-                CHIP8_set_V_to_random(SECOND_NIBBLE(opcode),
-                                      SECOND_BYTE(opcode));
-                break;
-            case 0xD:
-                CHIP8_draw_sprite(SECOND_NIBBLE(opcode),
-                                  THIRD_NIBBLE(opcode),
-                                  FOURTH_NIBBLE(opcode));
-                break;
-            case 0xE:
-                switch (SECOND_BYTE(opcode)) {
-                    case 0x9E:
-                        CHIP8_skip_if_key_pressed(SECOND_NIBBLE(opcode));
-                        break;
-                    case 0xA1:
-                        CHIP8_skip_if_key_not_pressed(SECOND_NIBBLE(opcode));
-                        break;
-                    default:
-                        CHIP8_ERROR_unknown_instruction(&state, gui, opcode);
-                }
-                break;
-            case 0xF:
-                switch (SECOND_BYTE(opcode)) {
-                    case 0x07:
-                        CHIP8_set_V_to_delay(SECOND_NIBBLE(opcode));
-                        break;
-                    case 0x0A:
-                        CHIP8_get_key(SECOND_NIBBLE(opcode));
-                        break;
-                    case 0x15:
-                        CHIP8_set_delay(SECOND_BYTE(opcode));
-                        break;
-                    case 0x18:
-                        CHIP8_set_sound(SECOND_BYTE(opcode));
-                        break;
-                    case 0x1E:
-                        CHIP8_add_to_I(SECOND_NIBBLE(opcode));
-                        break;
-                    case 0x29:
-                        CHIP8_set_I_to_font_char(SECOND_NIBBLE(opcode));
-                        break;
-                    case 0x33:
-                        CHIP8_set_BCD(SECOND_NIBBLE(opcode));
-                        break;
-                    case 0x55:
-                        CHIP8_regs_store(SECOND_NIBBLE(opcode));
-                        break;
-                    case 0x65:
-                        CHIP8_regs_load(SECOND_NIBBLE(opcode));
-                        break;
-                    default:
-                        CHIP8_ERROR_unknown_instruction(&state, gui, opcode);
-                }
-                break;
-        }
+            break;
+        case 0xC:
+            CHIP8_set_V_to_random(SECOND_NIBBLE(opcode), SECOND_BYTE(opcode));
+            state.PC += 2;
+            break;
+        case 0xD:
+            CHIP8_draw_sprite(SECOND_NIBBLE(opcode),
+                              THIRD_NIBBLE(opcode),
+                              FOURTH_NIBBLE(opcode));
+            state.PC += 2;
+            break;
+        case 0xE:
+            switch (SECOND_BYTE(opcode)) {
+                case 0x9E:
+                    CHIP8_skip_if_key_pressed(SECOND_NIBBLE(opcode));
+                    break;
+                case 0xA1:
+                    CHIP8_skip_if_key_not_pressed(SECOND_NIBBLE(opcode));
+                    break;
+                default:
+                    CHIP8_ERROR_unknown_instruction(&state, opcode);
+            }
+            state.PC += 2;
+            break;
+        case 0xF:
+            switch (SECOND_BYTE(opcode)) {
+                case 0x07:
+                    CHIP8_set_V_to_delay(SECOND_NIBBLE(opcode));
+                    break;
+                case 0x0A:
+                    CHIP8_get_key(SECOND_NIBBLE(opcode));
+                    break;
+                case 0x15:
+                    CHIP8_set_delay(SECOND_BYTE(opcode));
+                    break;
+                case 0x18:
+                    CHIP8_set_sound(SECOND_BYTE(opcode));
+                    break;
+                case 0x1E:
+                    CHIP8_add_to_I(SECOND_NIBBLE(opcode));
+                    break;
+                case 0x29:
+                    CHIP8_set_I_to_font_char(SECOND_NIBBLE(opcode));
+                    break;
+                case 0x33:
+                    CHIP8_set_BCD(SECOND_NIBBLE(opcode));
+                    break;
+                case 0x55:
+                    CHIP8_regs_store(SECOND_NIBBLE(opcode));
+                    break;
+                case 0x65:
+                    CHIP8_regs_load(SECOND_NIBBLE(opcode));
+                    break;
+                default:
+                    CHIP8_ERROR_unknown_instruction(&state, opcode);
+            }
+            state.PC += 2;
+            break;
+    }
+}
 
         // TODO: probably, I don't know
         // if (state.delay_timer > 0)

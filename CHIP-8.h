@@ -1,14 +1,16 @@
 #ifndef CHIP8_H
 #define CHIP8_H
 
+#include "CHIP-8_GUI.h"
 #include <stdint.h>
 
-#define N_V_REGISTERS    (16u)
-#define MEMORY_SIZE_BIT  (12u)
-#define MEMORY_SIZE      ((uint16_t)(1 << MEMORY_SIZE_BIT))
-#define PROGRAM_OFFSET   (0x200u)
-#define STACK_SIZE       (48u)
-#define STACK_MAX_DEPTH  (12u)
+#define N_V_REGISTERS   (16u)
+#define MEMORY_SIZE_BIT (12u)
+#define MEMORY_SIZE     ((uint16_t)(1 << MEMORY_SIZE_BIT))
+#define PROGRAM_OFFSET  (0x200u)
+#define STACK_SIZE      (48u)
+#define STACK_MAX_DEPTH (12u)
+
 #define FONT_START       (0x050u)
 #define FONT_CHAR_HEIGHT (5u)
 #define SPRITE_WIDTH     (8u)
@@ -22,6 +24,7 @@
 #define ADDRESS(opcode)     ((uint16_t)((opcode) & 0x0FFF))
 
 typedef struct CHIP8_State {
+    CHIP8_GUI_State *gui;
     uint16_t PC;
     uint16_t I;
     uint8_t SP;
