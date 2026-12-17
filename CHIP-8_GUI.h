@@ -12,13 +12,15 @@
 typedef struct CHIP8_GUI_State {
     SDL_Window *window;
     SDL_Renderer *renderer;
+    SDL_Texture *texture;
     size_t size;
     bool *pixels; // false -> black | true -> white
 } CHIP8_GUI_State;
 
 CHIP8_GUI_State *CHIP8_GUI_init(void);
 void CHIP8_GUI_free(CHIP8_GUI_State *gui);
-void CHIP8_GUI_update_screen(CHIP8_GUI_State *gui);
 void CHIP8_GUI_clear(CHIP8_GUI_State *gui);
+void CHIP8_GUI_update_screen(CHIP8_GUI_State *gui);
+void CHIP8_GUI_present(CHIP8_GUI_State *gui);
 
 #endif
